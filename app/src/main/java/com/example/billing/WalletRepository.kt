@@ -30,7 +30,8 @@ class WalletRepository(
     private val sessionStore: WalletSessionStore,
     private val billingGateway: BillingGateway,
     private val isOnline: () -> Boolean,
-    private val nowMillis: () -> Long = System::currentTimeMillis
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val buildAuthorizationVerifier: BuildAuthorizationVerifier? = null
 ) {
     private val operationMutex = Mutex()
     private val purchaseInFlight = Mutex()
@@ -41,6 +42,9 @@ class WalletRepository(
 
     private val _account = MutableStateFlow(WalletAccountInfo())
     val account: StateFlow<WalletAccountInfo> = _account.asStateFlow()
+
+    private val _isBalanceCachedOffline = MutableStateFlow(false)
+    val isBalanceCachedOffline: StateFlow<Boolean> = _isBalanceCachedOffline.asStateFlow()
 
     private val _productDetails = MutableStateFlow<Map<String, BillingProductDetails>>(emptyMap())
     val productDetails: StateFlow<Map<String, BillingProductDetails>> = _productDetails.asStateFlow()
@@ -64,25 +68,34 @@ class WalletRepository(
     val purchaseState: StateFlow<WalletPurchaseUiState> = _purchaseState.asStateFlow()
 
     /**
-     * Startup gate check:
-     * 1. Requires internet connectivity and reachable Cloudflare Worker.
-     * 2. Authenticates existing stored session OR creates a new anonymous account (+3 free coins).
-     * 3. Retries any encrypted pending Myket purchases without charging again.
-     * 4. Returns exact Persian `"خطا در اتصال به اینترنت"` when offline or unreachable.
+     * Non-blocking offline-first wallet sync:
+     * 1. Immediately loads any locally cached account marked `isBalanceCachedOffline = true`
+     *    (clearly non-authoritative — never used to authorize builds or purchases).
+     * 2. If offline or unreachable, keeps cached info visible and emits `OfflineError(MSG_OFFLINE_ERROR)`
+     *    without blocking the user from creating, editing, saving, or previewing local projects.
+     * 3. When online, refreshes the existing session OR creates a new anonymous account (+3 free coins)
+     *    and flushes pending build finalizations and Myket purchases.
      */
     suspend fun initializeOrRefreshOnStartup(): WalletStartupState = operationMutex.withLock {
         _startupState.value = WalletStartupState.Checking
         _pendingPurchases.value = sessionStore.readPendingPurchases()
         _pendingBuildFinalizations.value = sessionStore.readPendingBuildFinalizations()
 
+        val cachedAccount = sessionStore.readLastKnownAccount()?.copy(isBalanceCachedOffline = true)
+        if (cachedAccount != null) {
+            _account.value = cachedAccount
+            _isBalanceCachedOffline.value = true
+        }
+
         if (!isOnline()) {
-            val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR)
+            val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR, cachedAccount = cachedAccount)
             _startupState.value = offline
             return@withLock offline
         }
         if (!backendApi.isConfigured) {
             val err = WalletStartupState.ServiceError(
-                "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید."
+                message = "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید.",
+                cachedAccount = cachedAccount
             )
             _startupState.value = err
             return@withLock err
@@ -92,8 +105,10 @@ class WalletRepository(
         if (existingSession != null) {
             when (val meRes = backendApi.getAccountMe(existingSession.authToken)) {
                 is ServerApiResult.Success -> {
-                    _account.value = meRes.data
-                    sessionStore.saveLastKnownAccount(meRes.data)
+                    val authoritative = meRes.data.copy(isBalanceCachedOffline = false)
+                    _account.value = authoritative
+                    _isBalanceCachedOffline.value = false
+                    sessionStore.saveLastKnownAccount(authoritative)
                     // Flush any durable build finalizations from prior sessions / process deaths first.
                     if (_pendingBuildFinalizations.value.isNotEmpty()) {
                         flushPendingBuildFinalizationsLocked(existingSession.authToken)
@@ -111,15 +126,17 @@ class WalletRepository(
                         meRes.category == ServerErrorCategory.TIMEOUT ||
                         meRes.category == ServerErrorCategory.SERVER_UNAVAILABLE
                     ) {
-                        val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR)
+                        val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR, cachedAccount = cachedAccount)
                         _startupState.value = offline
                         return@withLock offline
                     }
                     // Invalid/revoked/expired session (401): clear it so user can recover or start fresh cleanly.
                     if (meRes.httpStatus == 401) {
                         sessionStore.clearSession()
+                        _account.value = WalletAccountInfo()
+                        _isBalanceCachedOffline.value = false
                     } else {
-                        val err = WalletStartupState.ServiceError(MSG_OFFLINE_ERROR)
+                        val err = WalletStartupState.ServiceError(MSG_OFFLINE_ERROR, cachedAccount = cachedAccount)
                         _startupState.value = err
                         return@withLock err
                     }
@@ -131,26 +148,28 @@ class WalletRepository(
         return@withLock when (val createRes = backendApi.createAnonymousAccount()) {
             is ServerApiResult.Success -> {
                 val created = createRes.data
+                val authoritative = created.account.copy(isBalanceCachedOffline = false)
                 sessionStore.saveSession(
                     StoredWalletSession(
-                        userId = created.account.userId,
+                        userId = authoritative.userId,
                         authToken = created.authToken,
                         sessionExpiresAt = created.sessionExpiresAt,
                         recoveryConfirmed = false,
-                        accountCreationDate = created.account.accountCreationDate
+                        accountCreationDate = authoritative.accountCreationDate
                     )
                 )
-                sessionStore.saveLastKnownAccount(created.account)
-                _account.value = created.account
+                sessionStore.saveLastKnownAccount(authoritative)
+                _account.value = authoritative
+                _isBalanceCachedOffline.value = false
                 val ready = WalletStartupState.Ready(
-                    account = created.account,
+                    account = authoritative,
                     oneTimeRecoveryCode = created.recoveryCode
                 )
                 _startupState.value = ready
                 ready
             }
             is ServerApiResult.Failure -> {
-                val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR)
+                val offline = WalletStartupState.OfflineError(MSG_OFFLINE_ERROR, cachedAccount = cachedAccount)
                 _startupState.value = offline
                 offline
             }
@@ -173,6 +192,12 @@ class WalletRepository(
                     message = MSG_OFFLINE_ERROR
                 )
             }
+            if (!backendApi.isConfigured) {
+                return@withLock ServerApiResult.Failure(
+                    category = ServerErrorCategory.NOT_CONFIGURED,
+                    message = "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید."
+                )
+            }
             val cleaned = recoveryCode.trim()
             if (cleaned.length < 16) {
                 return@withLock ServerApiResult.Failure(
@@ -184,21 +209,23 @@ class WalletRepository(
             when (val res = backendApi.recoverAccount(cleaned)) {
                 is ServerApiResult.Success -> {
                     val data = res.data
+                    val authoritative = data.account.copy(isBalanceCachedOffline = false)
                     sessionStore.saveSession(
                         StoredWalletSession(
-                            userId = data.account.userId,
+                            userId = authoritative.userId,
                             authToken = data.authToken,
                             sessionExpiresAt = data.sessionExpiresAt,
                             recoveryConfirmed = true,
-                            accountCreationDate = data.account.accountCreationDate
+                            accountCreationDate = authoritative.accountCreationDate
                         )
                     )
-                    sessionStore.saveLastKnownAccount(data.account)
-                    _account.value = data.account
+                    sessionStore.saveLastKnownAccount(authoritative)
+                    _account.value = authoritative
+                    _isBalanceCachedOffline.value = false
                     _transactions.value = emptyList()
                     _transactionsTotal.value = 0
-                    _startupState.value = WalletStartupState.Ready(account = data.account, oneTimeRecoveryCode = null)
-                    ServerApiResult.Success(data.account)
+                    _startupState.value = WalletStartupState.Ready(account = authoritative, oneTimeRecoveryCode = null)
+                    ServerApiResult.Success(authoritative)
                 }
                 is ServerApiResult.Failure -> {
                     val msg = when {
@@ -216,13 +243,22 @@ class WalletRepository(
 
     suspend fun refreshWallet(): ServerApiResult<WalletAccountInfo> {
         if (!isOnline()) return ServerApiResult.Failure(ServerErrorCategory.NO_INTERNET, message = MSG_OFFLINE_ERROR)
+        if (!backendApi.isConfigured) {
+            return ServerApiResult.Failure(
+                category = ServerErrorCategory.NOT_CONFIGURED,
+                message = "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید."
+            )
+        }
         val session = sessionStore.readSession()
             ?: return ServerApiResult.Failure(ServerErrorCategory.REJECTED_BY_SERVER, httpStatus = 401, message = "نشست فعال نیست.")
         return when (val res = backendApi.getWallet(session.authToken)) {
             is ServerApiResult.Success -> {
-                _account.value = res.data
-                sessionStore.saveLastKnownAccount(res.data)
-                res
+                val authoritative = res.data.copy(isBalanceCachedOffline = false)
+                _account.value = authoritative
+                _isBalanceCachedOffline.value = false
+                sessionStore.saveLastKnownAccount(authoritative)
+                _startupState.value = WalletStartupState.Ready(account = authoritative)
+                ServerApiResult.Success(authoritative)
             }
             is ServerApiResult.Failure -> {
                 val msg = when (res.category) {
@@ -633,15 +669,26 @@ class WalletRepository(
     }
 
     /**
-     * Step 1 of APK build: flush any pending durable finalizations first; NEVER create a new
-     * reservation while an existing reservation is still awaiting finalization.
+     * Step 1 of APK build:
+     * - ALWAYS requires live internet connectivity (NEVER trusts cached balances).
+     * - Flushes any pending durable finalizations first; NEVER creates a new reservation
+     *   while an existing reservation is still awaiting finalization.
+     * - Verifies the Worker's ECDSA P-256 `build_authorization` envelope when trusted public keys
+     *   are configured (fail-closed: cancels reservation and aborts build if invalid).
      */
     suspend fun reserveBuildAuthorization(
         idempotencyKey: String = "bld_${UUID.randomUUID().toString().replace("-", "")}"
     ): BuildAuthorizationOutcome {
-        if (!isOnline()) return BuildAuthorizationOutcome.Offline(MSG_OFFLINE_ERROR)
+        if (!isOnline()) return BuildAuthorizationOutcome.Offline(MSG_BUILD_OFFLINE_ERROR)
+        if (!backendApi.isConfigured) {
+            return BuildAuthorizationOutcome.Error(
+                "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید."
+            )
+        }
         val session = sessionStore.readSession()
-            ?: return BuildAuthorizationOutcome.Error("نشست حساب کاربری فعال نیست. لطفاً اتصال را بررسی کنید.")
+            ?: return BuildAuthorizationOutcome.Error(
+                "برای دریافت مجوز ساخت APK، ابتدا در حالت آنلاین حساب کاربری خود را ایجاد یا بازیابی کنید."
+            )
 
         val pendingBefore = sessionStore.readPendingBuildFinalizations()
         if (pendingBefore.isNotEmpty()) {
@@ -657,21 +704,48 @@ class WalletRepository(
         return when (val res = backendApi.reserveBuild(session.authToken, idempotencyKey)) {
             is ServerApiResult.Success -> {
                 val r = res.data
+                val verifier = buildAuthorizationVerifier
+                if (verifier != null && verifier.isConfigured) {
+                    val verifyResult = verifier.verify(
+                        envelope = r.buildAuthorization,
+                        expectedReservationId = r.reservationId,
+                        expectedUserId = session.userId,
+                        expectedAuthorizationType = r.authorizationType,
+                        expectedCostCoins = r.costCoins
+                    )
+                    if (verifyResult is BuildAuthorizationVerificationResult.Invalid) {
+                        // Fail closed: immediately queue cancellation so any reserved coin is refunded.
+                        cancelBuildAuthorization(
+                            reservationId = r.reservationId,
+                            expiresAtIso = r.expiresAt
+                        )
+                        return BuildAuthorizationOutcome.Error(
+                            "امضای مجوز ساخت APK توسط سرور معتبر نیست."
+                        )
+                    }
+                }
                 _account.value = _account.value.copy(
                     coinBalance = r.coinBalance,
-                    reservedBalance = r.reservedBalance
+                    reservedBalance = r.reservedBalance,
+                    isBalanceCachedOffline = false
                 )
+                _isBalanceCachedOffline.value = false
+                sessionStore.saveLastKnownAccount(_account.value)
                 BuildAuthorizationOutcome.Authorized(r)
             }
             is ServerApiResult.Failure -> when {
                 res.httpStatus == 402 || res.errorCode == "INSUFFICIENT_COINS" -> {
-                    _account.value = _account.value.copy(coinBalance = 0)
+                    _account.value = _account.value.copy(
+                        coinBalance = 0,
+                        isBalanceCachedOffline = false
+                    )
+                    _isBalanceCachedOffline.value = false
                     BuildAuthorizationOutcome.InsufficientCoins(0)
                 }
                 res.category == ServerErrorCategory.NO_INTERNET ||
                     res.category == ServerErrorCategory.TIMEOUT ||
                     res.category == ServerErrorCategory.SERVER_UNAVAILABLE ->
-                    BuildAuthorizationOutcome.Offline(MSG_OFFLINE_ERROR)
+                    BuildAuthorizationOutcome.Offline(MSG_BUILD_OFFLINE_ERROR)
                 else -> BuildAuthorizationOutcome.Error("امکان دریافت مجوز ساخت از سرور وجود ندارد.")
             }
         }

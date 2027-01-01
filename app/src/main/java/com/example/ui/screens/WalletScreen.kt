@@ -56,6 +56,7 @@ import com.example.billing.BarnamehSazProduct
 import com.example.billing.CoinLedgerEntry
 import com.example.billing.SubscriptionStatus
 import com.example.billing.WalletPurchaseUiState
+import com.example.billing.WalletStartupState
 import com.example.data.PersianDateFormatter
 import com.example.ui.WalletUiState
 
@@ -138,6 +139,60 @@ fun WalletScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Non-blocking Offline / Cached Balance Status Banner
+            val offlineOrErrorMsg = when (val st = uiState.startupState) {
+                is WalletStartupState.OfflineError -> st.message
+                is WalletStartupState.ServiceError -> st.message
+                else -> null
+            }
+            if (offlineOrErrorMsg != null || account.isBalanceCachedOffline) {
+                item(key = "offline_banner") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wallet_offline_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SyncProblem,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = offlineOrErrorMsg ?: stringResource(R.string.wallet_offline_error),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Text(
+                                text = stringResource(R.string.wallet_offline_cached_banner_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            FilledTonalButton(
+                                onClick = onRefreshClick,
+                                enabled = !uiState.isRefreshing,
+                                modifier = Modifier.testTag("wallet_offline_retry_button")
+                            ) {
+                                Text(stringResource(R.string.wallet_retry_connection))
+                            }
+                        }
+                    }
+                }
+            }
+
             // Balance Hero Card
             item(key = "balance_hero") {
                 Surface(
@@ -186,6 +241,14 @@ fun WalletScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.testTag("wallet_coin_balance_text")
                                 )
+                                if (account.isBalanceCachedOffline) {
+                                    Text(
+                                        text = stringResource(R.string.wallet_cached_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                        modifier = Modifier.testTag("wallet_cached_disclaimer_text")
+                                    )
+                                }
                             }
                         }
 

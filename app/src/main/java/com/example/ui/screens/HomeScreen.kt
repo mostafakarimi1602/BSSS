@@ -235,10 +235,11 @@ private fun HomeTopHeader(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = if (walletAccount.hasActiveSubscription) {
-                            stringResource(R.string.wallet_home_pill_sub)
-                        } else {
-                            stringResource(
+                        text = when {
+                            walletAccount.hasActiveSubscription -> stringResource(R.string.wallet_home_pill_sub)
+                            walletAccount.userId.isBlank() -> stringResource(R.string.wallet_home_pill_offline)
+                            walletAccount.isBalanceCachedOffline -> "${PersianDateFormatter.formatInt(walletAccount.coinBalance)} •"
+                            else -> stringResource(
                                 R.string.wallet_home_pill_coins,
                                 PersianDateFormatter.formatInt(walletAccount.coinBalance)
                             )

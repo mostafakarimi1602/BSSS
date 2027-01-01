@@ -166,6 +166,21 @@ class WalletViewModel(
         if (_uiState.value.isRefreshing) return
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
+            val currentStartup = _uiState.value.startupState
+            if (currentStartup !is WalletStartupState.Ready) {
+                val res = walletRepository.initializeOrRefreshOnStartup()
+                _uiState.update { it.copy(isRefreshing = false) }
+                when (res) {
+                    is WalletStartupState.OfflineError -> _events.emit(WalletUiEvent.ShowMessage(res.message))
+                    is WalletStartupState.ServiceError -> _events.emit(WalletUiEvent.ShowMessage(res.message))
+                    is WalletStartupState.Ready -> {
+                        loadProducts()
+                        loadTransactions(reset = true)
+                    }
+                    WalletStartupState.Checking -> Unit
+                }
+                return@launch
+            }
             val res = walletRepository.refreshWallet()
             _uiState.update { it.copy(isRefreshing = false) }
             if (res is ServerApiResult.Failure) {

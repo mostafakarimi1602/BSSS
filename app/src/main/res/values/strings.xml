@@ -723,4 +723,8 @@
     <string name="wallet_settings_card_sub">اشتراک ماهانه فعال — ساخت نامحدود</string>
     <string name="wallet_home_pill_coins">%1$s سکه</string>
     <string name="wallet_home_pill_sub">نامحدود</string>
+    <string name="wallet_home_pill_offline">آفلاین</string>
+    <string name="wallet_offline_cached_banner_body">آخرین اطلاعات ذخیره‌شده نمایش داده می‌شود و ممکن است به‌روز نباشد. طراحی، ویرایش و پیش‌نمایش پروژه‌ها بدون اینترنت فعال است.</string>
+    <string name="wallet_cached_badge">حافظه موقت (غیرقطعی — ممکن است به‌روز نباشد)</string>
+    <string name="wallet_build_offline_hint">برای ساخت APK و دریافت مجوز آنلاین از سرور کیف پول، اتصال اینترنت لازم است.</string>
 </resources>

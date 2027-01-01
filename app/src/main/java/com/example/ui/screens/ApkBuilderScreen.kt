@@ -319,6 +319,8 @@ fun ApkBuilderScreen(
                         )
                         Text(
                             text = when {
+                                walletAccount.isBalanceCachedOffline || walletAccount.userId.isBlank() ->
+                                    stringResource(R.string.wallet_build_offline_hint)
                                 hasSub -> stringResource(R.string.wallet_build_cost_sub)
                                 hasCoins -> stringResource(
                                     R.string.wallet_build_cost_coin,

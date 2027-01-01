@@ -210,7 +210,10 @@ class AppContainer(context: Context) {
             backendApi = walletBackendApi,
             sessionStore = walletSessionStore,
             billingGateway = gateway,
-            isOnline = { hasValidatedInternetConnection(appContext) }
+            isOnline = { hasValidatedInternetConnection(appContext) },
+            buildAuthorizationVerifier = com.example.billing.BuildAuthorizationVerifier(
+                trustedPublicKeys = vipBackendConfig.trustedPublicKeys
+            )
         )
     }
 

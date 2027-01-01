@@ -1,9 +1,15 @@
 package com.example.billing
 
 /**
- * Exact Persian error string required by Phase 10.1 when BarnamehSaz cannot reach the backend at startup or build time.
+ * Exact Persian error string required when BarnamehSaz cannot reach the backend.
  */
 const val MSG_OFFLINE_ERROR = "خطا در اتصال به اینترنت"
+
+/**
+ * Clear Persian explanation when APK build authorization is attempted while offline.
+ */
+const val MSG_BUILD_OFFLINE_ERROR =
+    "خطا در اتصال به اینترنت — برای دریافت مجوز ساخت APK و بررسی موجودی کیف پول به اینترنت نیاز است."
 
 const val MYKET_ITEM_TYPE_SUBS = "subs"
 
@@ -89,13 +95,17 @@ data class WalletAccountInfo(
     val subscriptionEnd: String? = null,
     val unlimitedBuilds: Boolean = false,
     val accountCreationDate: String? = null,
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    val isBalanceCachedOffline: Boolean = false
 ) {
     val hasActiveSubscription: Boolean
+        get() = !isBalanceCachedOffline && unlimitedBuilds && subscriptionStatus == SubscriptionStatus.ACTIVE
+
+    val hasCachedActiveSubscription: Boolean
         get() = unlimitedBuilds && subscriptionStatus == SubscriptionStatus.ACTIVE
 
     val canStartBuild: Boolean
-        get() = hasActiveSubscription || coinBalance >= 1
+        get() = !isBalanceCachedOffline && (hasActiveSubscription || coinBalance >= 1)
 
     val redactedUserId: String
         get() = if (userId.length <= 8) userId else "${userId.take(6)}...${userId.takeLast(4)}"
@@ -162,6 +172,13 @@ data class WalletPurchaseVerifyResult(
     val safeToConsume: Boolean
 )
 
+data class SignedBuildAuthorization(
+    val payloadB64: String,
+    val signatureB64Url: String,
+    val signatureAlgorithm: String,
+    val keyId: String
+)
+
 data class BuildReservationResult(
     val reservationId: String,
     val authorizationType: String,
@@ -169,7 +186,8 @@ data class BuildReservationResult(
     val expiresAt: String,
     val coinBalance: Int,
     val reservedBalance: Int,
-    val alreadyExisted: Boolean
+    val alreadyExisted: Boolean,
+    val buildAuthorization: SignedBuildAuthorization? = null
 )
 
 data class BuildFinalizeResult(
@@ -257,14 +275,24 @@ data class PendingWalletPurchase(
             "hasRecovery=${!recoveryChallenge.isNullOrBlank()}, receipt=[REDACTED])"
 }
 
+/**
+ * Non-blocking wallet sync state. The offline-first app shell always opens immediately
+ * regardless of this state; cached balances are explicitly marked non-authoritative.
+ */
 sealed interface WalletStartupState {
     data object Checking : WalletStartupState
     data class Ready(
         val account: WalletAccountInfo,
         val oneTimeRecoveryCode: String? = null
     ) : WalletStartupState
-    data class OfflineError(val message: String = MSG_OFFLINE_ERROR) : WalletStartupState
-    data class ServiceError(val message: String) : WalletStartupState
+    data class OfflineError(
+        val message: String = MSG_OFFLINE_ERROR,
+        val cachedAccount: WalletAccountInfo? = null
+    ) : WalletStartupState
+    data class ServiceError(
+        val message: String,
+        val cachedAccount: WalletAccountInfo? = null
+    ) : WalletStartupState
 }
 
 sealed interface WalletPurchaseUiState {

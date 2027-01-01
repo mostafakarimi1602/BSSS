@@ -359,6 +359,25 @@ class CloudflareWalletBackendApi(
                 parseOrMalformed(res.data) { obj ->
                     val rid = obj.optString("reservation_id", "").trim()
                     if (!obj.optBoolean("ok", false) || rid.isEmpty()) return@parseOrMalformed null
+                    val authObj = obj.optJSONObject("build_authorization")
+                    val signedAuth = if (authObj != null) {
+                        val payloadB64 = authObj.optString("payload_b64", "").trim()
+                        val signature = authObj.optString("signature", "").trim()
+                        val algorithm = authObj.optString("signature_algorithm", "").trim()
+                        val keyId = authObj.optString("key_id", "").trim()
+                        if (payloadB64.isNotEmpty() && signature.isNotEmpty() && algorithm.isNotEmpty() && keyId.isNotEmpty()) {
+                            SignedBuildAuthorization(
+                                payloadB64 = payloadB64,
+                                signatureB64Url = signature,
+                                signatureAlgorithm = algorithm,
+                                keyId = keyId
+                            )
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
                     BuildReservationResult(
                         reservationId = rid,
                         authorizationType = obj.optString("authorization_type", "COIN"),
@@ -366,7 +385,8 @@ class CloudflareWalletBackendApi(
                         expiresAt = obj.optString("expires_at", ""),
                         coinBalance = obj.optInt("coin_balance", 0),
                         reservedBalance = obj.optInt("reserved_balance", 0),
-                        alreadyExisted = obj.optBoolean("already_existed", false)
+                        alreadyExisted = obj.optBoolean("already_existed", false),
+                        buildAuthorization = signedAuth
                     )
                 }
             }

@@ -66,7 +66,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import com.example.billing.WalletStartupState
 import com.example.ui.components.OneTimeRecoveryCodeDialog
-import com.example.ui.components.OnlineStartupGateScreen
 import com.example.ui.components.RecoverAccountDialog
 import com.example.ui.components.VipUpgradeDialog
 import com.example.ui.splash.SplashDesignerViewModel
@@ -694,27 +693,6 @@ fun BarnamehApp(
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
-            }
-        }
-
-        if (!showStartupOverlay) {
-            when (val ws = walletUiState.startupState) {
-                WalletStartupState.Checking -> OnlineStartupGateScreen(
-                    isChecking = true,
-                    errorMessage = "",
-                    onRetry = walletViewModel::retryStartupSync
-                )
-                is WalletStartupState.OfflineError -> OnlineStartupGateScreen(
-                    isChecking = false,
-                    errorMessage = ws.message,
-                    onRetry = walletViewModel::retryStartupSync
-                )
-                is WalletStartupState.ServiceError -> OnlineStartupGateScreen(
-                    isChecking = false,
-                    errorMessage = ws.message,
-                    onRetry = walletViewModel::retryStartupSync
-                )
-                is WalletStartupState.Ready -> Unit
             }
         }
 
