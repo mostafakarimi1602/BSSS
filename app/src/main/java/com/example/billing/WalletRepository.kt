@@ -82,7 +82,7 @@ class WalletRepository(
         }
         if (!backendApi.isConfigured) {
             val err = WalletStartupState.ServiceError(
-                "آدرس سرور کیف پول تنظیم نشده است. لطفاً پس از استقرار Cloudflare Worker مقدار BACKEND_API_BASE_URL را تنظیم کنید."
+                "آدرس سرور کیف پول تنظیم نشده است. لطفاً مقدار VIP_BACKEND_URL را تنظیم کنید."
             )
             _startupState.value = err
             return@withLock err
@@ -204,7 +204,9 @@ class WalletRepository(
                     val msg = when {
                         res.errorCode == "INVALID_RECOVERY_CODE" -> "کد بازیابی اشتباه است یا حسابی با این کد یافت نشد."
                         res.category == ServerErrorCategory.RATE_LIMITED -> "تعداد تلاش‌ها زیاد است. کمی صبر کنید و دوباره امتحان کنید."
-                        res.category == ServerErrorCategory.NO_INTERNET || res.category == ServerErrorCategory.TIMEOUT -> MSG_OFFLINE_ERROR
+                        res.category == ServerErrorCategory.NO_INTERNET ||
+                            res.category == ServerErrorCategory.TIMEOUT ||
+                            res.category == ServerErrorCategory.SERVER_UNAVAILABLE -> MSG_OFFLINE_ERROR
                         else -> "بازیابی حساب انجام نشد."
                     }
                     ServerApiResult.Failure(res.category, res.httpStatus, res.errorCode, msg)
@@ -222,7 +224,16 @@ class WalletRepository(
                 sessionStore.saveLastKnownAccount(res.data)
                 res
             }
-            is ServerApiResult.Failure -> res
+            is ServerApiResult.Failure -> {
+                val msg = when (res.category) {
+                    ServerErrorCategory.NO_INTERNET,
+                    ServerErrorCategory.TIMEOUT,
+                    ServerErrorCategory.SERVER_UNAVAILABLE -> MSG_OFFLINE_ERROR
+                    ServerErrorCategory.RATE_LIMITED -> "تعداد درخواست‌ها زیاد است. کمی صبر کنید."
+                    else -> if (res.httpStatus == 401) "نشست کاربری معتبر نیست. لطفاً دوباره متصل شوید." else MSG_OFFLINE_ERROR
+                }
+                ServerApiResult.Failure(res.category, res.httpStatus, res.errorCode, msg)
+            }
         }
     }
 

@@ -49,8 +49,8 @@ ENTITLEMENT_SIGNING_KEY_ID = "bsz-wallet-dev-01"
 
 [[env.development.d1_databases]]
 binding = "DB"
-database_name = "barnamehsaz_vip_db_dev"
-database_id = "REPLACE_WITH_DEVELOPMENT_D1_DATABASE_ID"
+database_name = "barnamehsaz-db-dev"
+database_id = "41fe688e-b9c2-4f94-b25c-9fdcc6cbb76c"
 migrations_dir = "migrations"
 
 [env.production]

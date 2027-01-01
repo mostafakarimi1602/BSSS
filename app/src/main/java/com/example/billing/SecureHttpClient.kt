@@ -67,11 +67,18 @@ class SecureHttpClient(
             return@withContext HttpExecutionResult.NetworkError(false, "Request payload too large")
         }
 
+        val normalizedPath = parsedUrl.path.trimEnd('/')
+        val canAutoRetry = !(
+            method.equals("POST", ignoreCase = true) &&
+                (normalizedPath.endsWith("/v1/account/anonymous") ||
+                    normalizedPath.endsWith("/v1/billing/challenge"))
+        )
+
         var attempt = 0
         var lastResult: HttpExecutionResult = HttpExecutionResult.NetworkError(false, "Request not executed")
         while (attempt <= maxRetries) {
             lastResult = executeOnce(parsedUrl, method, headers, bodyBytes)
-            val shouldRetry = when (val r = lastResult) {
+            val shouldRetry = canAutoRetry && when (val r = lastResult) {
                 is HttpExecutionResult.NetworkError -> attempt < maxRetries
                 is HttpExecutionResult.Response ->
                     (r.data.statusCode in 502..504 || r.data.statusCode == 500) && attempt < maxRetries

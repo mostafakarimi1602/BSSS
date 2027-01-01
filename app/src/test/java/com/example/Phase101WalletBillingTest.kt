@@ -903,4 +903,47 @@ class Phase101WalletBillingTest {
             tempApk.delete()
         }
     }
+
+    @Test
+    fun `debug BuildConfig injects development Worker URL cleanly and allows wallet ops without legacy VIP public keys`() {
+        val url = BuildConfig.VIP_BACKEND_URL
+        assertEquals("https://barnamehsaz-vip-worker-dev.karimimostafa414.workers.dev", url)
+        val cfg = com.example.billing.VipBackendConfig(
+            baseUrl = url,
+            trustedPublicKeys = com.example.billing.VipBackendConfig.parseTrustedPublicKeysJson(
+                BuildConfig.VIP_ENTITLEMENT_PUBLIC_KEYS_JSON
+            ),
+            requireServerVerification = true
+        )
+        assertTrue("Expected HTTPS development Worker URL to be valid", cfg.isValidBaseUrl)
+        val walletApi = com.example.billing.CloudflareWalletBackendApi(cfg, com.example.billing.SecureHttpClient())
+        assertTrue("Wallet API must work with VIP_BACKEND_URL even without legacy VIP public keys", walletApi.isConfigured)
+    }
+
+    @Test
+    fun `refreshWallet and recoverAccount always return exact Persian offline message on network, timeout, or 5xx errors`() = runBlocking {
+        val store = InMemorySessionStore()
+        val api = FakeWalletBackendApi()
+        val repo = WalletRepository(api, store, FakeBillingGateway(), isOnline = { true })
+        repo.initializeOrRefreshOnStartup()
+
+        val failingApi = object : WalletBackendApi by api {
+            var nextError: ServerApiResult.Failure =
+                ServerApiResult.Failure(ServerErrorCategory.TIMEOUT, null, null, "Connection or read timed out")
+            override suspend fun getWallet(authToken: String): ServerApiResult<WalletAccountInfo> = nextError
+            override suspend fun recoverAccount(
+                recoveryCode: String,
+                optionalUserId: String?
+            ): ServerApiResult<AccountRecoveryResult> = nextError
+        }
+        val failingRepo = WalletRepository(failingApi, store, FakeBillingGateway(), isOnline = { true })
+
+        for (cat in listOf(ServerErrorCategory.NO_INTERNET, ServerErrorCategory.TIMEOUT, ServerErrorCategory.SERVER_UNAVAILABLE)) {
+            failingApi.nextError = ServerApiResult.Failure(cat, if (cat == ServerErrorCategory.SERVER_UNAVAILABLE) 503 else null, null, "RawEnglishError")
+            val rWallet = failingRepo.refreshWallet() as ServerApiResult.Failure
+            assertEquals("خطا در اتصال به اینترنت", rWallet.message)
+            val rRecover = failingRepo.recoverAccount("BSZ-AAAA-BBBB-CCCC-DDDD-EEEE") as ServerApiResult.Failure
+            assertEquals("خطا در اتصال به اینترنت", rRecover.message)
+        }
+    }
 }
