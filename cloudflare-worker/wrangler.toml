@@ -1,0 +1,80 @@
+name = "barnamehsaz-vip-worker"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+workers_dev = false
+
+# Default (non-secret) configuration
+[vars]
+APP_PACKAGE_NAME = "com.barnamehsaz.app"
+MYKET_REQUIRE_API_VERIFY = "true"
+SESSION_TTL_DAYS = "30"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+RATE_LIMIT_MAX_VERIFY_REQUESTS = "20"
+RATE_LIMIT_MAX_WALLET_REQUESTS = "60"
+RATE_LIMIT_MAX_CHALLENGE_REQUESTS = "30"
+RATE_LIMIT_MAX_SIGNUP_REQUESTS = "10"
+RATE_LIMIT_MAX_RECOVER_REQUESTS = "5"
+RATE_LIMIT_MAX_BUILD_REQUESTS = "30"
+ENTITLEMENT_SIGNING_KEY_ID = "bsz-wallet-2026-01"
+
+# Required secrets (set via `wrangler secret put <NAME> --env <env>`, NEVER commit!):
+# - MYKET_PUBLIC_KEY                  (Base64 RSA X.509 public key from Myket panel)
+# - MYKET_ACCESS_TOKEN                (Optional in dev, required in prod: Myket X-Access-Token for S2S API verify)
+# - RECOVERY_PEPPER                   (Recommended random 32+ byte secret pepper for recovery lookup HMAC)
+# - ENTITLEMENT_SIGNING_PRIVATE_KEY   (Base64 PKCS#8 ECDSA P-256 private signing key for build authorizations)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "barnamehsaz_vip_db"
+database_id = "REPLACE_WITH_PRODUCTION_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[env.development]
+name = "barnamehsaz-vip-worker-dev"
+workers_dev = true
+
+[env.development.vars]
+ENVIRONMENT = "development"
+APP_PACKAGE_NAME = "com.barnamehsaz.app"
+MYKET_REQUIRE_API_VERIFY = "false"
+SESSION_TTL_DAYS = "30"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+RATE_LIMIT_MAX_VERIFY_REQUESTS = "40"
+RATE_LIMIT_MAX_WALLET_REQUESTS = "120"
+RATE_LIMIT_MAX_CHALLENGE_REQUESTS = "60"
+RATE_LIMIT_MAX_SIGNUP_REQUESTS = "20"
+RATE_LIMIT_MAX_RECOVER_REQUESTS = "10"
+RATE_LIMIT_MAX_BUILD_REQUESTS = "60"
+ENTITLEMENT_SIGNING_KEY_ID = "bsz-wallet-dev-01"
+
+[[env.development.d1_databases]]
+binding = "DB"
+database_name = "barnamehsaz_vip_db_dev"
+database_id = "REPLACE_WITH_DEVELOPMENT_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[env.production]
+name = "barnamehsaz-vip-worker-prod"
+workers_dev = false
+# Configure your custom HTTPS domain in Cloudflare Dashboard or uncomment below:
+# routes = [{ pattern = "vip-api.yourdomain.com", custom_domain = true }]
+
+[env.production.vars]
+ENVIRONMENT = "production"
+APP_PACKAGE_NAME = "com.barnamehsaz.app"
+MYKET_REQUIRE_API_VERIFY = "true"
+SESSION_TTL_DAYS = "30"
+RATE_LIMIT_WINDOW_SECONDS = "60"
+RATE_LIMIT_MAX_VERIFY_REQUESTS = "15"
+RATE_LIMIT_MAX_WALLET_REQUESTS = "45"
+RATE_LIMIT_MAX_CHALLENGE_REQUESTS = "25"
+RATE_LIMIT_MAX_SIGNUP_REQUESTS = "8"
+RATE_LIMIT_MAX_RECOVER_REQUESTS = "5"
+RATE_LIMIT_MAX_BUILD_REQUESTS = "25"
+ENTITLEMENT_SIGNING_KEY_ID = "bsz-wallet-2026-01"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "barnamehsaz_vip_db"
+database_id = "REPLACE_WITH_PRODUCTION_D1_DATABASE_ID"
+migrations_dir = "migrations"

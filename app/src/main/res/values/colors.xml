@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="barnameh_cobalt">#FF0F4C81</color>
+    <color name="barnameh_teal">#FF00796B</color>
+    <color name="barnameh_saffron">#FFC27803</color>
+    <color name="barnameh_canvas_light">#FFF7F9FC</color>
+    <color name="barnameh_canvas_dark">#FF0D131A</color>
+    <color name="barnameh_brand_navy">#FF0B2540</color>
+</resources>

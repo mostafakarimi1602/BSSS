@@ -1,0 +1,18 @@
+# Copy to .dev.vars for local Wrangler testing (`wrangler dev`).
+# NEVER commit .dev.vars or real private keys to Git!
+
+ENVIRONMENT=development
+APP_PACKAGE_NAME=com.barnamehsaz.app
+VIP_PRODUCT_ID=BUY_VIP
+MYKET_REQUIRE_API_VERIFY=false
+
+# Base64-encoded RSA X.509 public key from Myket Developer Panel
+MYKET_PUBLIC_KEY=REPLACE_WITH_MYKET_RSA_PUBLIC_KEY_BASE64
+
+# Optional in development, strongly recommended in production (X-Access-Token from Myket Console)
+MYKET_ACCESS_TOKEN=
+
+# Generated with `npm run keys:generate` (server-side ONLY — NEVER put in Android APK!)
+ENTITLEMENT_SIGNING_KEY_ID=bsz-vip-dev-01
+ENTITLEMENT_SIGNING_PRIVATE_KEY=REPLACE_WITH_ECDSA_P256_PKCS8_PRIVATE_KEY_BASE64
+ENTITLEMENT_SIGNING_PUBLIC_KEYS_JSON={"bsz-vip-dev-01":"REPLACE_WITH_ECDSA_P256_SPKI_PUBLIC_KEY_BASE64"}

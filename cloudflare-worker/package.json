@@ -1,0 +1,24 @@
+{
+  "name": "barnamehsaz-vip-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --env development",
+    "deploy:dev": "wrangler deploy --env development",
+    "deploy:prod": "wrangler deploy --env production",
+    "db:migrate:local": "wrangler d1 migrations apply barnamehsaz_vip_db --local --env development",
+    "db:migrate:dev": "wrangler d1 migrations apply barnamehsaz_vip_db_dev --remote --env development",
+    "db:migrate:prod": "wrangler d1 migrations apply barnamehsaz_vip_db --remote --env production",
+    "keys:generate": "node scripts/generate-signing-keys.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/wallet.test.mjs tests/worker.test.mjs",
+    "test:wallet": "node --test tests/wallet.test.mjs",
+    "test:worker": "node --test tests/worker.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250408.0",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.10.0"
+  }
+}
